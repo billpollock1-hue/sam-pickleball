@@ -414,6 +414,33 @@ else
   # never actually fired the day it mattered (see START_DATE fix above
   # for why) -- simpler and safer to just keep retrying every cycle
   # until either the data appears or Bill records the date manually.
+  # Newest-day guard (added 2026-12-03): the wait-for-both check used to apply only when
+  # START_DATE = END_DATE. On 12-03 the window was 12-02..12-03 (12-02 had no shootout), so a
+  # lone shootout 1 (shootout 2 not yet "Completed" in Den) was merged and published.
+  # Now: if the newest date in the scrape has fewer than the expected shootouts, hold.
+  NEWEST_DAY_INFO=$(LATEST_FILE="$LATEST_FILE" python3 - <<'PY'
+import os
+import pandas as pd
+from pathlib import Path
+try:
+    df = pd.read_csv(os.environ["LATEST_FILE"])
+    d = pd.to_datetime(df["posted"], errors="coerce")
+    df = df.assign(_d=d.dt.date).dropna(subset=["_d"])
+    newest = df["_d"].max()
+    n = df.loc[df["_d"] == newest, "shootout"].dropna().astype(int).nunique()
+    partial = set()
+    pp = Path("data/partial_shootout_dates.csv")
+    if pp.exists():
+        partial = set(pd.to_datetime(pd.read_csv(pp)["date"], errors="coerce").dt.date.dropna())
+    expected = 1 if newest in partial else 2
+    print(("YES" if n < expected else "NO"), n, expected, newest)
+except Exception:
+    print("NO 0 2 unknown")
+PY
+)
+  NEWEST_DAY_INCOMPLETE=$(echo "$NEWEST_DAY_INFO" | awk '{print $1}')
+  NEWEST_DAY_COUNT=$(echo "$NEWEST_DAY_INFO" | awk '{print $2}')
+  NEWEST_DAY_DATE=$(echo "$NEWEST_DAY_INFO" | awk '{print $4}')
   echo ""
   if [ "${SHOOTOUT_COUNT:-0}" -eq 0 ]; then
     echo "2. Skipping merge — no shootouts found in $START_DATE through $END_DATE."
@@ -424,11 +451,11 @@ else
     echo "   Nothing new to merge; master history stays as-is. Will retry on next"
     echo "   scheduled run. If today was cancelled or ran as a single shootout,"
     echo "   record it via the admin panel's Record a Date feature."
-  elif [ "$START_DATE" = "$END_DATE" ] && [ "${SHOOTOUT_COUNT:-0}" -lt 2 ]; then
-    echo "2. Skipping merge — only $SHOOTOUT_COUNT shootout(s) found for $START_DATE (need 2)."
+  elif [ "$NEWEST_DAY_INCOMPLETE" = "YES" ]; then
+    echo "2. Skipping merge — only ${NEWEST_DAY_COUNT:-0} shootout(s) found for ${NEWEST_DAY_DATE} (need the full set)."
     CYCLE_SCRAPE="partial results, waiting"
     CYCLE_RESULT="partial"
-    cycle_step "2. Merge into history" "skipped: only ${SHOOTOUT_COUNT:-0} of 2 shootouts posted"
+    cycle_step "2. Merge into history" "skipped: only ${NEWEST_DAY_COUNT:-0} shootout(s) posted for ${NEWEST_DAY_DATE}"
     cycle_log_event progress
     echo "   Results may not be fully posted yet. Will retry on next scheduled run."
     echo "   If today ran as a genuine single-shootout day, record it via the"

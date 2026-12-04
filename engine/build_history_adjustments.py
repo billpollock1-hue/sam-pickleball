@@ -173,3 +173,22 @@ with open(OUT_PATH, "w", encoding="utf-8") as f:
     f.write(html)
 
 print(f"Saved: {OUT_PATH} ({len(adjustments)} adjustment(s) logged)")
+
+# Side-output merge: record the most recent adjustment's date_logged under
+# badges.history_adjustments in output/data_status.json, so index.html's
+# "NEW" badge (see its own script block) can show itself for 14 days from
+# that date and hide itself automatically afterward -- no manual edit to
+# index.html needed when a new adjustment is logged. Read-merge-write since
+# build_leaderboard_html.py writes the same file earlier in the same cycle.
+STATUS_PATH = REPO_ROOT / "output" / "data_status.json"
+try:
+    status = json.loads(STATUS_PATH.read_text(encoding="utf-8")) if STATUS_PATH.exists() else {}
+except (json.JSONDecodeError, OSError):
+    status = {}
+badges = status.setdefault("badges", {})
+if adjustments:
+    badges["history_adjustments"] = max(a.get("date_logged", "") for a in adjustments)
+else:
+    badges.pop("history_adjustments", None)
+STATUS_PATH.write_text(json.dumps(status), encoding="utf-8")
+print(f"Saved: {STATUS_PATH} (badges: {badges})")

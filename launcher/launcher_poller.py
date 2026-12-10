@@ -212,6 +212,26 @@ def run_launch(mode):
         return False
 
 
+def write_launch_status(today_str):
+    """Publish docs/launch_status.json = {"date": today} once today's launch is done (added
+    2026-12-10). A scheduled cloud check reads it from the public site at 3:37 AM MST and sends a
+    push notification if today's date is missing. run_all.sh's `git add docs/` publishes it."""
+    try:
+        path = BASE_DIR.parent / "docs" / "launch_status.json"
+        if path.exists():
+            try:
+                if json.loads(path.read_text()).get("date") == today_str:
+                    return
+            except Exception:
+                pass
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps({"date": today_str, "status": "launched",
+                                   "recorded_at": datetime.now(MST).isoformat()}))
+        tmp.replace(path)
+    except Exception:
+        pass
+
+
 def main():
     cfg = load_config()
     mode = cfg.get("mode")
@@ -225,6 +245,7 @@ def main():
         return  # weekend or a logged no-shootout date -- nothing to do today
 
     if cfg.get("last_autolaunch_date") == today_str:
+        write_launch_status(today_str)
         return  # already launched today
 
     target_str = cfg.get("autolaunch_time_mst", "05:45")
@@ -260,6 +281,7 @@ def main():
         if succeeded:
             cfg["last_autolaunch_date"] = today_str
             save_config(cfg)
+            write_launch_status(today_str)
 
 
 if __name__ == "__main__":

@@ -21,6 +21,10 @@ players and 6 total player-wins across its 3 games, so by pigeonhole
 the top win count in any pool is always 2 or 3 (never fewer) -- hence
 those are the only two "Leader" columns needed.
 
+Season ended 2026-12-11: games/shootouts posted after that date are
+excluded from the Bear tracker (see BEAR_END_DATE below). A new animal
+and tracker will start later in the season -- date TBD.
+
 Reads the same workbook the rest of the site is built from, so run
 after the model build (same place build_leaderboard_html.py runs).
 """
@@ -39,11 +43,16 @@ POOL_STANDINGS_PATH = REPO_ROOT / "data" / "pool_standings.csv"
 OUT_PATH = REPO_ROOT / "output" / "bear_count.html"
 
 BEAR_START_DATE = pd.Timestamp("2026-08-24")
+BEAR_END_DATE = pd.Timestamp("2026-12-11")  # season finale; games/shootouts
+                                             # posted after this date do NOT
+                                             # count toward the Bear tracker.
+                                             # A new animal/tracker starts
+                                             # later in the season -- date TBD.
 
 # ── Load data ──────────────────────────────────────────────────────
 gl = pd.read_excel(XLSX_PATH, sheet_name="Player_Game_Log")
 gl["posted_dt"] = pd.to_datetime(gl["posted_dt"])
-gl = gl[(gl["posted_dt"] >= BEAR_START_DATE) & (gl["include_in_ratings"] == "Yes")].copy()
+gl = gl[(gl["posted_dt"] >= BEAR_START_DATE) & (gl["posted_dt"].dt.normalize() <= BEAR_END_DATE) & (gl["include_in_ratings"] == "Yes")].copy()
 gl["play_date"] = gl["posted_dt"].dt.strftime("%Y-%m-%d")
 
 gender_df = pd.read_csv(GENDER_PATH)
@@ -51,14 +60,6 @@ gender_map = dict(zip(gender_df["player"], gender_df["gender"]))
 low_confidence = set(gender_df[gender_df.get("confidence", "high") == "low"]["player"])
 
 # ── Manual overrides for genuine wins+margin ties ───────────────────────
-# Den decides pool 1st place by something we can't derive from our own
-# win/margin data (apparently a coin flip when truly tied on both). When
-# our tiebreak can't separate the tied players, we can't safely credit
-# any of them with a shootout bear unless Bill has confirmed who Den
-# actually declared the winner -- so an unresolved tie gets NO bear
-# rather than crediting everyone who was tied (which was the bug: e.g.
-# on 2026-09-16 Jill Peterson and Tonya Carroll were both wrongly
-# credited alongside Neal Whitson, the actual winner).
 def _pool_key(play_date, shootout, pool):
     return (str(play_date), int(shootout), str(pool))
 
@@ -70,22 +71,9 @@ if OVERRIDES_PATH.exists():
         if winner:
             overrides_map[_pool_key(r["play_date"], r["shootout"], r["pool"])] = winner
 
-# ── Official pool leader, straight from Den ─────────────────────────────
-# Since the First Choice / auto-winner-detection feature, scrape.js also
-# captures Den's own official Round Robin Stats standings per pool (its
-# real basis for picking a winner isn't fully known to us, and has been
-# observed to disagree with our own win/margin recomputation even on
-# pools that aren't literal wins+margin ties -- e.g. 2026-09-25 Pool 1).
-# Wherever we have Den's own rank-1 finisher for a pool, that's used
-# directly as the pool leader instead of re-deriving one -- the win/margin
-# calculation and shootout_leader_overrides.csv above remain only as a
-# fallback for pools scraped before this feature existed.
 official_leader_map = {}
 if POOL_STANDINGS_PATH.exists():
     standings_df = pd.read_csv(POOL_STANDINGS_PATH, dtype=str).fillna("")
-    # Den shows tryout players as raw "Den New Player Tryout (...)" text;
-    # substitute the real name from data/tryout_name_fixes.csv (date,real_name)
-    # so the leader matches the name used in the game log.
     _tryout_fixes = {}
     _fix_path = REPO_ROOT / "data" / "tryout_name_fixes.csv"
     if _fix_path.exists():
@@ -105,10 +93,8 @@ if gl.empty:
 
 data_through = gl["posted_dt"].max().strftime("%B %-d, %Y")
 
-# ── Pickle bears: 11-0 wins ─────────────────────────────────────────────
 gl["pickle_bear"] = (gl["is_win"] == 1) & (gl["pf"] == 11) & (gl["pa"] == 0)
 
-# ── Pool-level leader determination ─────────────────────────────────────
 pool_keys = ["play_date", "shootout", "pool"]
 pool_player_stats = (
     gl.groupby(pool_keys + ["player"])
@@ -123,10 +109,6 @@ for key, grp in pool_player_stats.groupby(pool_keys):
     if official_leader is not None and official_leader in grp["player"].values:
         leaders = grp[grp["player"] == official_leader]
     else:
-        # No official standings for this pool yet (not backfilled, or the
-        # View Event scrape failed for it) -- fall back to our own
-        # win/margin derivation plus the manual overrides file, exactly as
-        # before this feature existed.
         max_wins = grp["wins"].max()
         top = grp[grp["wins"] == max_wins]
         max_margin = top["margin_sum"].max()
@@ -147,9 +129,6 @@ for key, grp in pool_player_stats.groupby(pool_keys):
         })
 leaders_df = pd.DataFrame(leader_rows)
 
-# Prune stale pending ties: blank-winner rows in the overrides file whose
-# pool is no longer an unresolved tie (resolved via Den standings, etc.)
-# would otherwise keep the admin Shootout Ties card visible forever.
 if OVERRIDES_PATH.exists():
     _ov = pd.read_csv(OVERRIDES_PATH, dtype=str).fillna("")
     if len(_ov):
@@ -171,10 +150,6 @@ if unresolved_ties:
     for key, players in unresolved_ties:
         print(f"  {key[0]} shootout {key[1]} {key[2]}: {' / '.join(players)}")
 
-    # Self-maintaining: append any newly-discovered tie to the overrides
-    # file (blank winner) so it shows up as a pending item on the admin
-    # panel's Shootout Ties page without needing a code change here.
-    # Existing rows (including already-resolved ones) are left untouched.
     known_keys = set(overrides_map.keys())
     if OVERRIDES_PATH.exists():
         existing_df = pd.read_csv(OVERRIDES_PATH, dtype=str).fillna("")
@@ -205,7 +180,6 @@ def gender_bear(row):
 if not leaders_df.empty:
     leaders_df["shootout_bear"] = leaders_df.apply(gender_bear, axis=1)
 
-# ── Per-player aggregation ──────────────────────────────────────────────
 players = sorted(gl["player"].unique())
 rows_out = []
 for p in players:
@@ -222,7 +196,6 @@ for p in players:
 
     total_bears = pickle_bears + shootout_bears
 
-    # Pool-by-pool detail for the click-through modal
     detail = []
     for key, grp in gl[gl["player"] == p].groupby(pool_keys):
         wins = int(grp["is_win"].sum())
@@ -259,10 +232,6 @@ rows_out.sort(key=lambda r: (-r["total_bears"], -r["shootout_bears"], -r["pickle
 player_detail = {r["player"]: r["detail"] for r in rows_out}
 player_detail_json = json.dumps(player_detail, separators=(",", ":"))
 
-# ── Build table rows ────────────────────────────────────────────────────
-# Bear tallies are shown as denomination "bills" (20/10/5/1) rather than one
-# emoji per bear -- a flat count of individual bear icons got unwieldy once
-# players passed ~10 bears, especially on a phone screen.
 BEAR_DENOMS = [(20, "b20"), (10, "b10"), (5, "b5"), (1, "b1")]
 
 def bear_tally_html(n):
@@ -333,7 +302,6 @@ html = f"""<!DOCTYPE html>
   #freshness-hint {{ padding: 6px 16px; font-size: 11px; color: #888;
                      background: #fafafa; border-bottom: 1px solid #e8edf3; text-align: center; }}
 
-  /* ── Rules decoder (left panel) ── */
   .decoder {{ flex: 1 1 240px; max-width: 260px; order: 1; }}
   .dc-card {{ background: #fff; border-radius: 10px; box-shadow: 0 1px 4px rgba(31,78,121,0.10);
               padding: 14px 14px 16px; }}
@@ -367,7 +335,6 @@ html = f"""<!DOCTYPE html>
   tr:nth-child(even) td {{ background: #f2f6fb; }}
   .lc {{ color: #c9a84c; font-weight: 700; cursor: help; }}
 
-  /* ── Trophy win-count badge (pool-log modal) ── */
   .tr-badge {{ position: relative; display: inline-block; line-height: 1; }}
   .tr-badge .tr-num {{
     position: absolute; right: -4px; bottom: -3px;
@@ -424,9 +391,10 @@ html = f"""<!DOCTYPE html>
 <button class="back-badge" style="left:96px;" onclick="forceRefresh()">&#8635;&nbsp;Refresh</button>
 
 <header>
-  <h1>🐻 SAM Bear Count</h1>
-  <p>Bears earned since Aug 24, 2026 &middot; through {data_through}</p>
+  <h1>🐻 SAM Bear Count &mdash; Final</h1>
+  <p>Bears earned Aug 24 &ndash; Dec 11, 2026 &middot; season complete</p>
   <p style="font-style:italic; font-weight:bold; color:#ff6f61; font-size:14px; margin-top:8px;">Bear totals exclude bears earned for International attire/language and "treat" bears.</p>
+  <p style="font-size:13px; opacity:0.9; margin-top:8px;">This season's tracker is now final. A new animal and tracker will debut later in the season &mdash; date TBD.</p>
 </header>
 <div id="freshness-hint">💡 Tap Refresh anytime to make sure you're seeing the latest data.</div>
 
@@ -452,11 +420,11 @@ html = f"""<!DOCTYPE html>
       </tbody>
     </table>
     <p class="foot">
-      Bears counted since Aug 24, 2026, from rated games only.<br>
+      Bears counted Aug 24 &ndash; Dec 11, 2026, from rated games only. Season complete &mdash; games after Dec 11 do not count.<br>
       Leader (2W)/(3W) = number of pools where this player finished on top with 2 or 3 wins (informational -- not every "Leader" earns a bear; see rules).<br>
       Tap the 📋 next to a player's name for their pool-by-pool bear log.<br>
       Bear totals are shown as 🐻20 / 🐻10 / 🐻5 / 🐻1 icons, like bills of different denominations, so a big total stays compact.<br>
-      <a href="index.html">All charts &amp; tools</a> &middot; updated after every play date
+      <a href="index.html">All charts &amp; tools</a>
     </p>
   </div>
 </div>
@@ -488,18 +456,12 @@ function forceRefresh() {{
 
 setInterval(forceRefresh, 5 * 60 * 1000);
 
-// PLAYER_DETAIL: {{ playerName: [ {{date, shootout, pool, wins, pickle_bears,
-// leader, shootout_bear}}, ... ] }} -- one entry per pool the player
-// appeared in since Aug 24, 2026, most recent last as built.
 const PLAYER_DETAIL = {player_detail_json};
 
 function showHistory(name) {{
   const rows = (PLAYER_DETAIL[name] || []).slice().reverse();
   document.getElementById('historyModalTitle').textContent = name + ' — Bears Earned';
 
-  // "Actual bears earned" only -- pickle bears listed separately from shootout
-  // bears, and a male pool leader with only 2 wins (shootout_bear == false)
-  // is excluded entirely rather than shown as an informational non-bear row.
   const pickleRows = rows.filter(r => r.pickle_bears > 0);
   const shootoutRows = rows.filter(r => r.shootout_bear);
 

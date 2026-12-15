@@ -76,6 +76,9 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 .pg-warn { font-size: 12px; font-weight: bold; color: #c00000; margin-top: 3px; }
 .pg-info { font-size: 12px; color: #666; margin-top: 3px; }
 .pg-preliminary { font-size: 12px; font-weight: bold; color: #7030a0; margin-top: 3px; }
+.pg-link { font-size: 12px; margin-top: 5px; }
+.pg-link a { color: #1565c0; text-decoration: none; font-weight: 600; }
+.pg-link a:hover { text-decoration: underline; }
 
 h2.court-title { font-size: 13px; font-weight: 700; color: #333;
                  margin: 18px 0 6px; padding-top: 10px; border-top: 2px solid #333; }
@@ -207,6 +210,9 @@ function pageHeader(d, extra, dateStr) {
   if (extra) h += `<div class="pg-sub">${extra}</div>`;
   if (d.last_signup_change) {
     h += `<div class="pg-sub">Last signup change: ${d.last_signup_change} MST</div>`;
+  }
+  if (dateStr) {
+    h += `<div class="pg-link"><a href="signup_viewer.html?d=${dateStr}" target="_blank" rel="noopener">View signup history for this date &rarr;</a></div>`;
   }
 
   if (d.total_signups < MIN_PLAYERS_FOR_SHOOTOUT) {
@@ -464,7 +470,7 @@ def generate_viewer() -> Optional[Path]:
         latest_results_date = LATEST_RESULTS_FILE.read_text(encoding="utf-8").strip()
     html = html.replace("%%LATEST_RESULTS_DATE%%", json.dumps(latest_results_date))
 
-    # Inject dropdown options via the empty <select> the JS fills at runtime —
+    # Inject dropdown options via the empty <select> the JS fills at runtime --
     # simplest to just set them server-side too so the first render has a value.
     html = html.replace(
         '<select id="date-select"></select>',

@@ -148,7 +148,7 @@
   </a>
 
   <a class="card group-c" href="signup_viewer.html">
-    <h2>Signup Log</h2>
+    <h2>Sign-Up Sheets Logs<span class="badge-new" data-badge-key="signup_log" style="display:none">NEW</span></h2>
     <p>See who's signed up for any upcoming play date, with a full history of joins and withdrawals as they happen.</p>
   </a>
 
@@ -234,14 +234,14 @@ setInterval(forceRefresh, 5 * 60 * 1000);
 // whenever that card's content last genuinely changed (e.g. a new History
 // File Adjustments entry was logged), not merely when the page was rebuilt.
 // Any <span class="badge-new" data-badge-key="cardKey"> card shows its badge
-// automatically for 14 days from that date, then this script hides it again
+// automatically for 21 days from that date, then this script hides it again
 // on its own -- no manual edit to this file needed going forward. To add a
 // badge to a new card: give its build script's output a "badges.<key>" entry
 // in data_status.json, and add a data-badge-key="<key>" span to the card.
 // Cards that rebuild every weekday (Leaderboard, Session Viewer, Court
 // Assignments, Bear Count, Ratings Change) shouldn't carry a badge key at
 // all -- "NEW" is reserved for brand-new cards and irregularly-updated ones.
-const NEW_BADGE_WINDOW_DAYS = 14;
+const NEW_BADGE_WINDOW_DAYS = 21;
 
 fetch('data_status.json?_cb=' + Date.now())
   .then(r => r.json())

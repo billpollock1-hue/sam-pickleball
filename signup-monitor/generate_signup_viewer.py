@@ -433,7 +433,7 @@ tr.wd td.name  { text-decoration: line-through; }
 <body>
 
 <div id="controls">
-  <a href="http://Bills-MacBook-Pro.local:8765/" class="back-btn">&larr; Menu</a>
+  <a href="%%MENU_HREF%%" class="back-btn">&larr; Menu</a>
   <button class="back-btn" onclick="forceRefresh()">&#8635;&nbsp;Refresh</button>
   <label for="date-select">Session date</label>
   <select id="date-select">%%OPTIONS%%</select>
@@ -659,16 +659,23 @@ def generate_viewer() -> Optional[Path]:
             .replace("%%JSON%%", json.dumps(all_data, separators=(",", ":")))
             .replace("%%DATES%%", json.dumps(dates)))
 
-    OUTPUT.write_text(html, encoding="utf-8")
+    OUTPUT.write_text(
+        html.replace("%%MENU_HREF%%", "http://Bills-MacBook-Pro.local:8765/"),
+        encoding="utf-8",
+    )
     print(f"Saved: {OUTPUT}")
 
     # Fail soft: never let a missing/unreachable docs/ folder crash the
     # whole run (this previously took down monitor_signups.py's automated
     # regeneration step silently, every single cycle, since it runs from
     # a location where the old relative path never resolved correctly).
+    # The public copy's Menu link must point at the public main menu
+    # (index.html), not the local admin dashboard the logs/ copy uses --
+    # that's the whole reason the two copies get separate replace() calls
+    # instead of sharing one already-substituted `html` string.
     try:
         DOCS_OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-        DOCS_OUTPUT.write_text(html, encoding="utf-8")
+        DOCS_OUTPUT.write_text(html.replace("%%MENU_HREF%%", "index.html"), encoding="utf-8")
         print(f"Saved: {DOCS_OUTPUT}")
     except Exception as e:
         print(f"⚠ Could not write to {DOCS_OUTPUT}: {e}")

@@ -160,8 +160,16 @@ def refresh_date(date_str, den_ratings, player_ratings, ratings_through):
     if signups is None:
         return False
     if len(signups) < da.PLAYERS_PER_COURT:
-        print(f"{date_str}: only {len(signups)} signups — skipping (need {da.PLAYERS_PER_COURT}).")
-        return False
+        # Not enough to fill even one court, but we still refresh every cycle
+        # and show everyone on the waitlist as-of right now -- assign_courts()/
+        # assign_courts_by_rating() already handle this correctly on their own
+        # (floor division against PLAYERS_PER_COURT puts 0 players on a court
+        # and the rest on the waitlist), so there's no reason to skip here.
+        # Previously this returned False and left the page frozen on whatever
+        # the last >=4-signup snapshot was, which could silently drift hours
+        # out of sync with the live signup sheet as people kept withdrawing.
+        print(f"{date_str}: only {len(signups)} signups (need {da.PLAYERS_PER_COURT} "
+              f"for a court) — refreshing with everyone on the waitlist.")
 
     den_current = not den_ratings.empty
     if den_ratings.empty:

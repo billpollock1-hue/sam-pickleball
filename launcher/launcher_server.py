@@ -32,6 +32,7 @@ launchd StartInterval) — this server is just the config/log read-write
 surface for the browser panel(s).
 """
 
+import csv
 import json
 import os
 import socket
@@ -54,10 +55,32 @@ DATES_HTML_PATH = BASE_DIR / "dates.html"
 TRYOUT_NAME_HTML_PATH = BASE_DIR / "tryout_name.html"
 FORMAT_TRACKER_HTML_PATH = BASE_DIR / "format_tracker.html"
 FORMAT_TRACKER_DATA_PATH = BASE_DIR / "format_tracker_data.json"
+WITHDRAWAL_RATES_HTML_PATH = BASE_DIR / "withdrawal_rates.html"
 REPO_ROOT = BASE_DIR.parent
 NO_SHOOTOUT_CSV = REPO_ROOT / "data" / "no_shootout_dates.csv"
 PARTIAL_SHOOTOUT_CSV = REPO_ROOT / "data" / "partial_shootout_dates.csv"
 TRYOUT_NAME_FIXES_CSV = REPO_ROOT / "data" / "tryout_name_fixes.csv"
+MASTER_HISTORY_CSV = REPO_ROOT / "data" / "master_history_raw.csv"
+SIGNUP_LOGS_DIR = Path.home() / "Library" / "Application Support" / "PBMonitor" / "logs"
+
+# get_withdrawal_rates(): this many or more players "withdrawing" in the
+# same second on the same date's log is treated as a bulk/system event
+# (a cancelled shootout, or a score-entry cleanup pass) rather than real
+# individual withdrawals, and excluded entirely from everyone's count.
+BULK_WITHDRAWAL_THRESHOLD = 3
+
+# Buckets for how long before the 6 AM shootout a withdrawal happened.
+# Order matters -- get_withdrawal_rates() takes the first match, and these
+# are listed narrowest/most-recent first.
+WITHDRAWAL_BUCKETS = [
+    ("lt_6h", "<6h", lambda h: h < 6),
+    ("b6_10h", "6-10h", lambda h: 6 <= h < 10),
+    ("b10_14h", "10-14h", lambda h: 10 <= h < 14),
+    ("b14_18h", "14-18h", lambda h: 14 <= h < 18),
+    ("b18_24h", "18-24h", lambda h: 18 <= h < 24),
+    ("b24_48h", "24-48h", lambda h: 24 <= h < 48),
+    ("ge_48h", "2+ days", lambda h: h >= 48),
+]
 
 # --- Background rebuild after recording a tryout name --------------------
 # The rebuild takes minutes, so the request handler replies as soon as the
@@ -339,6 +362,160 @@ def get_recorded_dates():
     return entries
 
 
+def _canonical_player_name(raw_name):
+    return raw_name.replace(" (Wait List)", "").strip()
+
+
+def _build_played_lookup():
+    """Set of (date_str, canonical_player_name) for every player who
+    actually appears in a real game result on data/master_history_raw.csv.
+
+    Used so a withdrawal logged for a date the player actually played
+    doesn't count against them -- e.g. one player's injury can force 3
+    others to drop a later session the same day, even though all of them
+    already showed up and played earlier that morning. If a player played
+    that date at all, none of their withdrawals logged for that date count.
+
+    "posted" is scraped text straight from DEN's own UI, e.g.
+    "Jan 3, 2022, 6:11 AM" -- confirmed against real rows in
+    data/master_history_raw.csv, not guessed.
+    """
+    played = set()
+    if not MASTER_HISTORY_CSV.exists():
+        return played
+    try:
+        with MASTER_HISTORY_CSV.open(newline="", encoding="utf-8") as f:
+            for row in csv.DictReader(f):
+                posted = (row.get("posted") or "").strip()
+                try:
+                    dt = datetime.strptime(posted, "%b %d, %Y, %I:%M %p")
+                except ValueError:
+                    continue
+                date_str = dt.strftime("%Y-%m-%d")
+                for team_col in ("winning_team", "losing_team"):
+                    team = row.get(team_col) or ""
+                    for raw_name in team.split(" / "):
+                        name = _canonical_player_name(raw_name)
+                        if name:
+                            played.add((date_str, name))
+    except OSError:
+        pass
+    return played
+
+
+def get_withdrawal_rates():
+    """Per-player signup/withdrawal stats across every signup-monitor CSV
+    log on disk, bucketed by how long before that date's 6 AM shootout
+    each withdrawal happened. Computed fresh from the raw logs on every
+    request -- cheap enough (plain text, one pass) that there's no need
+    to cache or pre-generate this the way format_tracker_data.json does.
+
+    Excludes "removed_auto" rows (the shootout launcher's own court-count
+    trim -- not the player's choice, so it shouldn't count against them),
+    the generic "Den New Player Tryout" placeholder name (shared by
+    whoever is in that slot on a given date, not one consistent person),
+    any withdrawal logged for a date the player actually played (see
+    _build_played_lookup()), and bulk/system withdrawal clusters -- several
+    players "withdrawing" at the exact same second is never real individual
+    choice, it's the whole sheet getting cleared at once (a cancelled
+    shootout, or cleaning up a bad score entry). Confirmed real cases:
+    11-12 players simultaneously "withdrawing" on a date later confirmed
+    in data/no_shootout_dates.csv as a manual cancellation, and several
+    other same-shape clusters Bill confirmed are from score-entry cleanup.
+    """
+    if not SIGNUP_LOGS_DIR.exists():
+        return {"players": [], "earliest_date": None, "dates_covered": 0, "bucket_labels": []}
+
+    played = _build_played_lookup()
+    stats = {}
+    earliest_date = None
+    dates_covered = 0
+
+    for log_file in sorted(SIGNUP_LOGS_DIR.glob("*_signup_log.csv")):
+        date_str = log_file.stem.replace("_signup_log", "")
+        try:
+            shootout_dt = datetime.strptime(date_str, "%Y-%m-%d").replace(hour=6, minute=0, second=0)
+        except ValueError:
+            continue
+
+        dates_covered += 1
+        if earliest_date is None or date_str < earliest_date:
+            earliest_date = date_str
+
+        try:
+            with log_file.open(newline="") as f:
+                rows = list(csv.reader(f))
+        except OSError:
+            continue
+
+        # First pass: find timestamps where BULK_WITHDRAWAL_THRESHOLD or
+        # more players "withdrew" in the same second -- a bulk/system
+        # event, not individual choice (see docstring above).
+        withdrew_at = {}
+        for row in rows:
+            if not row or row[0].startswith("#") or row[0] == "timestamp_mt" or len(row) < 3:
+                continue
+            ts_str, action = row[0], row[1]
+            if action == "withdrew":
+                withdrew_at.setdefault(ts_str, 0)
+                withdrew_at[ts_str] += 1
+        bulk_timestamps = {ts for ts, count in withdrew_at.items() if count >= BULK_WITHDRAWAL_THRESHOLD}
+
+        for row in rows:
+            if not row or row[0].startswith("#") or row[0] == "timestamp_mt":
+                continue
+            if len(row) < 3:
+                continue
+            ts_str, action, raw_name = row[0], row[1], row[2]
+            name = _canonical_player_name(raw_name)
+            if not name or name.lower().startswith("den new player tryout"):
+                continue
+            try:
+                ts = datetime.strptime(ts_str, "%Y-%m-%d %H:%M:%S")
+            except ValueError:
+                continue
+
+            entry = stats.setdefault(name, {
+                "signups": 0, "withdrawals": 0,
+                "buckets": {key: 0 for key, _, _ in WITHDRAWAL_BUCKETS},
+            })
+
+            if action in ("joined", "joined*"):
+                entry["signups"] += 1
+            elif action == "withdrew":
+                if ts_str in bulk_timestamps or (date_str, name) in played:
+                    continue
+                entry["withdrawals"] += 1
+                hours_before = (shootout_dt - ts).total_seconds() / 3600
+                for key, _, matches in WITHDRAWAL_BUCKETS:
+                    if matches(hours_before):
+                        entry["buckets"][key] += 1
+                        break
+            # "removed_auto" and "reordered" intentionally not counted
+
+    players = []
+    for name, entry in stats.items():
+        signups = entry["signups"]
+        withdrawals = entry["withdrawals"]
+        rate = round(100 * withdrawals / signups, 1) if signups else 0.0
+        players.append({
+            "name": name,
+            "signups": signups,
+            "withdrawals": withdrawals,
+            "rate": rate,
+            "buckets": entry["buckets"],
+        })
+
+    players.sort(key=lambda p: (-p["rate"], -p["withdrawals"], p["name"]))
+
+    return {
+        "players": players,
+        "earliest_date": earliest_date,
+        "dates_covered": dates_covered,
+        "bucket_labels": [label for _, label, _ in WITHDRAWAL_BUCKETS],
+    }
+
+
 def get_unresolved_ties():
     """Rows in the shootout-leader-overrides CSV with a blank winner --
     pools where the wins+margin tiebreak couldn't pick a single leader,
@@ -546,6 +723,10 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(get_unresolved_ties())
         elif self.path == "/shootout-ties" or self.path == "/shootout_ties.html":
             self._send_html(SHOOTOUT_TIES_HTML_PATH)
+        elif self.path == "/api/withdrawal-rates":
+            self._send_json(get_withdrawal_rates())
+        elif self.path == "/withdrawal-rates" or self.path == "/withdrawal_rates.html":
+            self._send_html(WITHDRAWAL_RATES_HTML_PATH)
         elif self.path == "/format_tracker_data.json":
             if FORMAT_TRACKER_DATA_PATH.exists():
                 body = FORMAT_TRACKER_DATA_PATH.read_bytes()

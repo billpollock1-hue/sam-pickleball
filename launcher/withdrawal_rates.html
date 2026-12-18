@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SAM Pickleball — Signup Withdrawal Rates</title>
+<style>
+  :root {
+    --blue-dark: #1F4E79;
+    --blue-mid:  #2E75B6;
+    --blue-light:#D6E4F0;
+    --rust:      #b3543a;
+    --text:      #333333;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: Calibri, Arial, sans-serif;
+    color: var(--text);
+    background: #f7f9fc;
+    min-height: 100vh;
+  }
+  header {
+    background: var(--blue-dark);
+    color: #fff;
+    padding: 26px 24px;
+    text-align: center;
+  }
+  header h1 { font-size: 24px; letter-spacing: 0.3px; }
+  header p  { font-size: 14px; opacity: 0.85; margin-top: 6px; }
+
+  main {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 24px 16px 48px;
+  }
+  a.back {
+    display: inline-block;
+    margin-bottom: 16px;
+    color: var(--blue-mid);
+    text-decoration: none;
+    font-size: 14px;
+  }
+  .hint {
+    font-size: 12.5px; color: #777; margin-bottom: 18px; line-height: 1.5;
+  }
+  .table-wrap {
+    background: #fff;
+    border: 1px solid #dbe4ee;
+    border-radius: 8px;
+    /* overflow-x: auto alone triggers a CSS quirk where overflow-y's
+       default "visible" gets silently forced to "auto" too -- that makes
+       this box the ancestor sticky positioning looks at, but since it
+       never actually scrolls on its own (no height limit, so it just
+       grows with the page), the sticky header has nothing real to stick
+       against. Giving it an explicit max-height + overflow-y: auto makes
+       it a genuine internal scroll box, so sticky actually works. */
+    max-height: calc(100vh - 230px);
+    overflow-x: auto;
+    overflow-y: auto;
+  }
+  /* border-collapse: separate (not collapse) -- Safari/WebKit has a known
+     bug where `position: sticky` on <th> silently does nothing once the
+     table uses border-collapse: collapse. border-spacing: 0 keeps the
+     grid looking collapsed even though it technically isn't. */
+  table { border-collapse: separate; border-spacing: 0; font-size: 12.5px; width: 100%; white-space: nowrap; }
+  th, td { padding: 7px 10px; border-bottom: 1px solid #eef1f5; text-align: right; }
+  th:first-child, td:first-child { text-align: left; position: sticky; left: 0; background: #fff; }
+  th { background: var(--blue-light); color: var(--blue-dark); font-weight: 600; position: sticky; top: 0; z-index: 1; }
+  th:first-child { z-index: 2; }
+  tbody tr:hover td { background: #f4f8fc; }
+  tbody tr:hover td:first-child { background: #eaf1f9; }
+  tfoot td {
+    font-weight: 700;
+    background: var(--blue-light);
+    color: var(--blue-dark);
+    border-top: 2px solid var(--blue-mid);
+    position: sticky;
+    bottom: 0;
+  }
+  tfoot td:first-child { background: var(--blue-light); z-index: 2; }
+  #loadingMsg, #errorMsg, #emptyMsg { padding: 40px 0; text-align: center; color: #777; }
+  #errorMsg { color: var(--rust); display: none; }
+  #emptyMsg { display: none; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Signup Withdrawal Rates</h1>
+  <p>How often each player withdraws after signing up, and how close to the 6 AM shootout</p>
+</header>
+
+<main>
+  <a class="back" href="/">&#8592; Back to admin menu</a>
+  <p class="hint" id="coverageHint"></p>
+  <div id="loadingMsg">Loading…</div>
+  <div id="errorMsg"></div>
+  <div id="emptyMsg">No signup log data found yet.</div>
+  <div class="table-wrap" id="tableWrap" style="display:none">
+    <table>
+      <thead>
+        <tr id="headRow"></tr>
+      </thead>
+      <tbody id="tbody"></tbody>
+      <tfoot id="tfoot"></tfoot>
+    </table>
+  </div>
+</main>
+
+<script>
+async function load() {
+  const loadingEl = document.getElementById('loadingMsg');
+  const errorEl = document.getElementById('errorMsg');
+  const emptyEl = document.getElementById('emptyMsg');
+  const wrapEl = document.getElementById('tableWrap');
+  let data;
+  try {
+    const resp = await fetch('/api/withdrawal-rates');
+    data = await resp.json();
+  } catch (e) {
+    loadingEl.style.display = 'none';
+    errorEl.style.display = 'block';
+    errorEl.textContent = `Network error: ${e}`;
+    return;
+  }
+
+  loadingEl.style.display = 'none';
+
+  if (!data.players || !data.players.length) {
+    emptyEl.style.display = 'block';
+    return;
+  }
+
+  document.getElementById('coverageHint').textContent =
+    `Based on signup sheet logs from ${data.earliest_date} through today (${data.dates_covered} dates covered). ` +
+    `Excludes auto-removals (court-count trims), the generic "Den New Player Tryout" slot, withdrawals on a date the player actually played, ` +
+    `and bulk/system withdrawal clusters (several players withdrawing in the same second -- a cancellation or score-entry cleanup, not real individual choice).`;
+
+  const headRow = document.getElementById('headRow');
+  const baseHeaders = ['Player', 'Signups', 'Withdrawals', 'Rate'];
+  headRow.innerHTML = [...baseHeaders, ...data.bucket_labels]
+    .map(h => `<th>${h}</th>`).join('');
+
+  const tbody = document.getElementById('tbody');
+  tbody.innerHTML = data.players.map(p => {
+    const bucketCells = Object.values(p.buckets)
+      .map(c => `<td>${c || ''}</td>`).join('');
+    return `<tr>
+      <td>${p.name}</td>
+      <td>${p.signups}</td>
+      <td>${p.withdrawals}</td>
+      <td>${p.rate.toFixed(1)}%</td>
+      ${bucketCells}
+    </tr>`;
+  }).join('');
+
+  const totalSignups = data.players.reduce((sum, p) => sum + p.signups, 0);
+  const totalWithdrawals = data.players.reduce((sum, p) => sum + p.withdrawals, 0);
+  const totalRate = totalSignups ? (100 * totalWithdrawals / totalSignups) : 0;
+  const bucketTotals = data.bucket_labels.map((_, i) =>
+    data.players.reduce((sum, p) => sum + Object.values(p.buckets)[i], 0)
+  );
+  document.getElementById('tfoot').innerHTML = `<tr>
+    <td>Total</td>
+    <td>${totalSignups}</td>
+    <td>${totalWithdrawals}</td>
+    <td>${totalRate.toFixed(1)}%</td>
+    ${bucketTotals.map(c => `<td>${c || ''}</td>`).join('')}
+  </tr>`;
+
+  wrapEl.style.display = 'block';
+}
+
+load();
+</script>
+</body>
+</html>

@@ -827,7 +827,17 @@ def load_player_ratings():
                 fresh_conf = max(1.0 - excess * 0.15 / 365, 0.85)
 
             rating_conf = sample_conf * fresh_conf
-            player_rating = 1000 + ((raw_rating - 1000) * rating_conf * 0.60)
+            # Flat 0.60 multiplier removed 2026-12-18: backtested against 103
+            # players with >=60 rated games (see validate_fallback_discount.py
+            # and the 2026-12-18 "Rating Model" entry in pickleball_engine_v2.py's
+            # findings log). Prediction error vs. each player's own eventual
+            # mature rating decreased monotonically as the multiplier rose
+            # toward 1.0, at every checkpoint from 5 to 55 games, with no
+            # inflection point -- sample_conf (g / (g + 10)) and fresh_conf
+            # already produce the correct amount of shrinkage toward 1000 on
+            # their own; the extra flat discount was pure over-correction,
+            # not an intentional safety margin.
+            player_rating = 1000 + ((raw_rating - 1000) * rating_conf)
 
             fallback_rows.append({"Player": p, "Rating": int(round(player_rating))})
 

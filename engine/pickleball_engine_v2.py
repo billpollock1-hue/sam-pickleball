@@ -3086,6 +3086,7 @@ def main():
         ("2026-06-21", "Consistency", "Consistency classifications use tercile splits. The metric is independent enough from skill that high-rated and low-rated players appear across all three categories."),
         ("2026-06-21", "Overall Conclusion", "The primary challenge for competitive balance is not a lack of strong players but a wider overall range of player abilities in the SAM sessions."),
         ("2026-06-21", "Overall Conclusion", "Competitive imbalance is driven by increasing player-pool skill dispersion, while extreme partner-rating imbalance affects only about 8.5% of appearances and does not yet justify a model adjustment."),
+        ("2026-12-18", "Rating Model", "Backtested the flat 0.60 confidence multiplier in the court-assignment fallback rating formula (den_assignments.py, for non-Leaderboard players) against 103 players with 60+ rated games, comparing early-career fallback predictions to each player's own eventual mature rating. Prediction error (MAE) decreased monotonically as the multiplier rose from 0.30 toward 1.00 at every checkpoint tested (5-55 games), with no inflection point -- sample_conf and fresh_conf alone already produce the correct shrinkage toward 1000. Removed the multiplier (set to 1.00)."),
     ]
 
     key_findings = pd.DataFrame(key_findings_rows, columns=["Date Added", "Area", "Finding"])

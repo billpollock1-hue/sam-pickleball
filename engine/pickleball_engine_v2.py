@@ -98,18 +98,16 @@ PLACEHOLDERS = {
 GUEST_OUTPUT_EXCLUSIONS = {
     "Steve Fahrenkrog",
     "Jonathan Ernst",
-    "Bella Tinstman",
+    "Bella Naughton",
     "Chaim McKee",
 }
 
 MANUAL_NAME_FIXES = {
-    ("2026-04-06", "DEN New Player Tryout"): "Bella Tinstman",
     ("2026-03-19", "DEN New Player Tryout"): "Jonathan Ernst",
     ("2026-03-20", "DEN New Player Tryout"): "Jonathan Ernst",
     ("2026-03-26", "Karen Carter"): "Kenneth Whipple",
     ("2026-03-26", "DEN New Player Tryout"): "Logan Brannon",
     ("2026-07-29", "Den New Player Tryout"): "David Roming",
-    ("2026-08-14", "Den New Player Tryout"): "Bella Tinstman",
     ("2026-09-18", "Den New Player Tryout"): "Steve Fahrenkrog",
 }
 
@@ -3019,9 +3017,9 @@ def main():
         ("Avg Matchup Edge", "Own team pre-match rating minus opponent team pre-match rating, over the player's last 60 real games. Positive means the player's team usually had the rating edge; negative means tougher matchups."),
         ("Results vs Expectation", "Shows players whose actual results exceeded or lagged Expected Win %. This is diagnostic, not necessarily a trend measure."),
         ("Model Validation", "Uses 2026 games where all four players had at least 60 prior rated games. Reports favorite win %, predicted favorite win %, Brier score, log loss, calibration buckets, and rating-gap buckets."),
-        ("Special-case exclusions", "Steve Fahrenkrog, Jonathan Ernst, and Bella Tinstman are treated as guest/special-case players and should be excluded from leaderboard-style analyses."),
+        ("Special-case exclusions", "Steve Fahrenkrog, Jonathan Ernst, and Bella Naughton are treated as guest/special-case players and should be excluded from leaderboard-style analyses."),
         ("Included limited-participation player", "Logan Brannon is included normally despite low participation."),
-        ("Known name fixes", "Manual name fixes include DEN New Player Tryout replacements for Bella Tinstman, Jonathan Ernst, Logan Brannon, and Karen Carter to Kenneth Whipple."),
+        ("Known name fixes", "Manual name fixes include DEN New Player Tryout replacements for Bella Naughton, Jonathan Ernst, Logan Brannon, and Karen Carter to Kenneth Whipple."),
         ("Known date adjustment", "The first nine Feb 12, 2026 records were corrected to Feb 11, 2026 to properly classify the second 2/11/26 shootout."),
         ("Pre-2025 data", "Pre-2025 data is part of every player's full rated history and directly informs their current rating, since the rating is cumulative with no window. It does not affect Freshness Tier or the Games Used (last 60) count, which look only at each player's most recent 60 real games regardless of date."),
         ("Match exclusions", "DEN New Player Tryout; SAM/8AM New Player Tryout; SAM/NAM/Co-ed Drop In 2"),

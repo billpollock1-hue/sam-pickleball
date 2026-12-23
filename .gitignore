@@ -98,3 +98,5 @@ signup-monitor/sam_patch_*.py
 launcher/cycle_log.jsonl
 run_all.sh.bak_*
 launcher/*.bak_cycle_log
+
+*.bak-*

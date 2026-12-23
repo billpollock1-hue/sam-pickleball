@@ -30,6 +30,7 @@
   .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
   .badge.success { background: #113a22; color: #4ade80; }
   .badge.error { background: #3a1111; color: #f87171; }
+  .badge.skipped { background: #3a2f11; color: #f0b429; }
   .removed-list { color: #f0b429; }
   .none-removed { color: #5c6270; font-style: italic; }
   a.back { color: #4f8cff; font-size: 13px; text-decoration: none; display: inline-block; margin-bottom: 14px; }
@@ -172,7 +173,7 @@ async function loadLog() {
     const removed = (e.players_removed && e.players_removed.length)
       ? `<span class="removed-list">${e.players_removed.join(', ')}</span>`
       : `<span class="none-removed">none</span>`;
-    const badgeClass = e.status === 'success' ? 'success' : 'error';
+    const badgeClass = e.status === 'success' ? 'success' : (e.status === 'skipped' ? 'skipped' : 'error');
     return `<tr>
       <td>${e.timestamp}</td>
       <td><span class="badge ${badgeClass}">${e.status}</span></td>

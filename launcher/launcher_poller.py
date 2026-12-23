@@ -154,6 +154,9 @@ def _trim_old_entries():
         LOG_PATH.write_text("\n".join(kept) + ("\n" if kept else ""))
 
 
+SKIP_EXIT_CODE = 3  # must match create_shootout_rating_seeded.py
+
+
 def run_launch(mode):
     seeding_basis = SEEDING_LABELS[mode]
     script_path = SCRIPT_PATHS.get(mode)
@@ -193,6 +196,12 @@ def run_launch(mode):
         # NOT yet have self-logging, so this script still logs for that
         # mode, same as before.
         already_self_logs = (mode == "elo_autolaunch")
+
+        if result.returncode == SKIP_EXIT_CODE:
+            # Deliberate skip (fewer than 8 signups): the script already
+            # logged it (once per day). Not a failure, not a launch --
+            # leave last_autolaunch_date unset and try again next pass.
+            return None
 
         if result.returncode == 0:
             if not already_self_logs:
@@ -271,6 +280,8 @@ def main():
     if now >= target_dt:
         size_before = LOG_PATH.stat().st_size if LOG_PATH.exists() else 0
         succeeded = run_launch(mode)
+        if succeeded is None:
+            return  # fewer than 8 signups -- skipped on purpose; retry next pass
         if not succeeded and mode == "elo_autolaunch":
             size_after = LOG_PATH.stat().st_size if LOG_PATH.exists() else 0
             if size_after == size_before:

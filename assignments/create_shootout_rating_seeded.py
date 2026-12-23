@@ -497,6 +497,28 @@ def _write_auto_removal_marker(play_date_file, names_removed):
         print(f"  ⚠ Could not write auto-removal marker: {e}")
 
 
+# TEMPORARY POLICY (set 2026-12-23): with fewer than this many signups when a
+# launch is attempted, do nothing at all -- no shootout, and no trimming of
+# players. Exit code SKIP_EXIT_CODE tells launcher_poller.py this was a
+# deliberate skip (retry on its next 5-minute pass), not a failure.
+MIN_PLAYERS_TO_LAUNCH = 8
+SKIP_EXIT_CODE = 3
+
+
+def _already_logged_skip_today():
+    """True if the launch log's last entry is already today's 'skipped' entry
+    (the poller retries every 5 minutes; log the skip once, not every pass)."""
+    try:
+        lines = LAUNCH_LOG_PATH.read_text().strip().splitlines()
+        if not lines:
+            return False
+        last = json.loads(lines[-1])
+        today = datetime.now(ZoneInfo("America/Phoenix")).strftime("%Y-%m-%d")
+        return last.get("status") == "skipped" and str(last.get("timestamp", "")).startswith(today)
+    except Exception:
+        return False
+
+
 def determine_excess_players(signups):
     """
     Mirrors assign_courts()'s eligibility split, but returns just the
@@ -1153,6 +1175,15 @@ def main():
             if signups.empty:
                 raise RuntimeError("No signups detected -- aborting rather than "
                                     "creating an empty/wrong shootout.")
+
+            if len(signups) < MIN_PLAYERS_TO_LAUNCH:
+                msg = (f"Only {len(signups)} signup(s) for {play_date_display} "
+                       f"(minimum {MIN_PLAYERS_TO_LAUNCH}) -- doing nothing: no shootout "
+                       f"created, no players removed. Will re-check on the next pass.")
+                print(f"\n  ⏭ {msg}")
+                if not _already_logged_skip_today():
+                    log_launch_result("skipped", [], message=msg)
+                sys.exit(SKIP_EXIT_CODE)  # the finally block below discards the trace and closes the browser
 
             excess_names = determine_excess_players(signups)
             remove_excess_players(page, excess_names)

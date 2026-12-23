@@ -160,10 +160,10 @@ NO_SHEET_EXIT_CODE = 4  # launcher found no sign-up sheet for today (intentional
 
 # When a launch is skipped for fewer than 8 signups, re-check the sheet every
 # SKIP_RECHECK_SECONDS and launch as soon as the 8th signup appears. Stop at
-# 7:10 AM MST -- the same cutoff check_no_shootout.py uses to record the day
+# 6:40 AM MST -- the same cutoff check_no_shootout.py uses to record the day
 # as a no-shootout date.
 SKIP_RECHECK_SECONDS = 180
-SKIP_RECHECK_UNTIL = (7, 10)  # (hour, minute) MST
+SKIP_RECHECK_UNTIL = (6, 40)  # (hour, minute) MST
 
 
 def run_launch(mode):
@@ -254,7 +254,7 @@ def write_launch_status(today_str, status="launched"):
 
 
 def record_auto_no_shootout(no_sheet_now=False):
-    """The 7:10 AM MST cutoff passed with fewer than 8 signups: run
+    """The 6:40 AM MST cutoff passed with fewer than 8 signups: run
     check_no_shootout.py right now (instead of waiting for the next 15-minute
     pass) so today is recorded in data/no_shootout_dates.csv with source
     'auto' -- the 'Override 2 Shootouts Assumption' page shows it as an
@@ -351,7 +351,7 @@ def main():
         if succeeded == "no_sheet":
             # The launcher found no sign-up sheet for today. On a weekday that is
             # intentional (e.g. a holiday), so record an auto no-shootout date now
-            # rather than re-checking from 3:00 to 7:10 AM MST. check_no_shootout.py
+            # rather than re-checking from 3:00 to 6:40 AM MST. check_no_shootout.py
             # corroborates (signup monitor alive, no snapshot for today, nothing
             # launched yet); if it declines, fall back to the normal 3-minute re-check.
             record_auto_no_shootout(no_sheet_now=True)
@@ -361,7 +361,7 @@ def main():
             succeeded = None
         if succeeded is None:
             # Fewer than 8 signups -- skipped on purpose. Keep re-checking every
-            # 3 minutes (until 7:10 AM MST) and launch once 8 have signed up.
+            # 3 minutes (until 6:40 AM MST) and launch once 8 have signed up.
             succeeded = recheck_until_launch(mode, today_str)
             if succeeded is None:
                 return

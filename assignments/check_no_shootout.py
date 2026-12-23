@@ -52,11 +52,11 @@ import pandas as pd
 
 MIN_PLAYERS_FOR_SHOOTOUT = 8
 
-# Matches Bill's confirmed 7:10 AM MST cutoff for the signup-count
+# Matches Bill's confirmed 6:40 AM MST cutoff for the signup-count
 # determination -- earlier than run_all.sh's own results-availability
 # CUTOFF (8:15 AM), since this check only needs signups to be settled,
 # not results to be posted.
-CUTOFF = time(7, 10)
+CUTOFF = time(6, 40)
 
 # Anchored to the script's own location, not the current working directory --
 # run_all.sh invokes this via `(cd assignments && python3 check_no_shootout.py)`,
@@ -199,10 +199,10 @@ def main():
         except NoSnapshotForToday as e:
             # No sheet for today in the monitor's state. Before the cutoff, or if
             # the monitor looks dead/stale, or a launch already succeeded, record
-            # nothing. Otherwise (monitor is alive, past 7:10 AM MST, no launch) the
+            # nothing. Otherwise (monitor is alive, past 6:40 AM MST, no launch) the
             # sheet genuinely doesn't exist -- e.g. a holiday -- so record it.
             # --no-sheet-now (passed by the launcher poller after the launcher itself
-            # found no sheet on Den): skip the 7:10 AM wait, since a weekday with no
+            # found no sheet on Den): skip the 6:40 AM wait, since a weekday with no
             # sheet is intentional. The monitor-alive and not-launched checks below
             # still apply as corroboration.
             if now.time() < CUTOFF and "--no-sheet-now" not in sys.argv:

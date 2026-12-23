@@ -1199,16 +1199,22 @@ def main():
             signups = extract_signup_names_from_text(signup_text)
 
             print(f"Found {len(signups)} signup(s) for {play_date_display}.")
-            if signups.empty:
-                raise RuntimeError("No signups detected -- aborting rather than "
-                                    "creating an empty/wrong shootout.")
-
             if len(signups) < MIN_PLAYERS_TO_LAUNCH:
+                # Includes ZERO parsed signups (changed 2026-12-23: this used to raise an
+                # error). Zero can be a truly empty sheet OR a page that didn't render, so
+                # keep one debug screenshot per day as evidence. Skipping is always safe:
+                # nothing is removed and nothing is created, and a no-shootout day is only
+                # ever recorded when the signup monitor's own count agrees.
                 msg = (f"Only {len(signups)} signup(s) for {play_date_display} "
                        f"(minimum {MIN_PLAYERS_TO_LAUNCH}) -- doing nothing: no shootout "
                        f"created, no players removed. Will re-check on the next pass.")
+                if signups.empty:
+                    msg += (" (Zero players parsed: an empty sheet, or a page that did not "
+                            "render -- see the saved debug screenshot.)")
                 print(f"\n  ⏭ {msg}")
                 if not _already_logged_skip_today():
+                    if signups.empty:
+                        _debug_screenshot(page, "zero_signups")
                     log_launch_result("skipped", [], message=msg)
                 sys.exit(SKIP_EXIT_CODE)  # the finally block below discards the trace and closes the browser
 

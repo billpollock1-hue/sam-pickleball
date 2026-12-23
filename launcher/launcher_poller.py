@@ -249,17 +249,39 @@ def write_launch_status(today_str):
         pass
 
 
+def record_auto_no_shootout():
+    """The 7:10 AM MST cutoff passed with fewer than 8 signups: run
+    check_no_shootout.py right now (instead of waiting for the next 15-minute
+    pass) so today is recorded in data/no_shootout_dates.csv with source
+    'auto' -- the 'Override 2 Shootouts Assumption' page shows it as an
+    automatic entry. check_no_shootout.py re-verifies the signup count itself
+    and never overwrites a manual entry."""
+    try:
+        script = Path(SCRIPT_PATHS["elo_autolaunch"]).parent / "check_no_shootout.py"
+        subprocess.run(["python3", str(script)], capture_output=True, text=True,
+                       timeout=120, cwd=str(script.parent))
+    except Exception:
+        pass  # run_all.sh's own step 0 will record it on its next pass
+
+
 def recheck_until_launch(mode, today_str):
     """Called after a skip (fewer than 8 signups). Sleeps, then re-attempts the
     launch every SKIP_RECHECK_SECONDS. Returns True/False for a real launch
     result, or None if it gave up (cutoff reached, day changed, mode changed,
     a launch was recorded elsewhere, or the day became a no-shootout day)."""
     while True:
-        time.sleep(SKIP_RECHECK_SECONDS)
+        # Sleep SKIP_RECHECK_SECONDS, but wake just after the cutoff rather than
+        # overshooting it by up to 3 minutes.
+        _n = datetime.now(MST)
+        _cut = _n.replace(hour=SKIP_RECHECK_UNTIL[0], minute=SKIP_RECHECK_UNTIL[1],
+                          second=0, microsecond=0)
+        _to_cut = (_cut - _n).total_seconds()
+        time.sleep(min(SKIP_RECHECK_SECONDS, max(1, _to_cut + 5)) if _to_cut > -60 else SKIP_RECHECK_SECONDS)
         now = datetime.now(MST)
         if now.date().isoformat() != today_str:
             return None
         if (now.hour, now.minute) >= SKIP_RECHECK_UNTIL:
+            record_auto_no_shootout()
             return None
         cfg = load_config()
         if cfg.get("mode") != mode:

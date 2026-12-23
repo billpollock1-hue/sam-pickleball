@@ -329,6 +329,12 @@ def ensure_den_login(page, context, browser):
     return True
 
 
+class NoSheetForToday(Exception):
+    """The search results loaded but contain no sign-up sheet for today's date
+    (e.g. a holiday with no sheet posted). Distinct from a generic page/automation
+    failure so main() can skip quietly instead of logging an error."""
+
+
 def automate_signup_search_today(page):
     """
     Local replacement for den_assignments.automate_signup_search() --
@@ -459,6 +465,12 @@ def automate_signup_search_today(page):
         # Players link, is grouped together before the next date's card
         # begins, so the nearest following match belongs to today.
         heading_fragment = target_date.strftime("%b %-d")  # e.g. "Jul 14"
+        if heading_fragment not in body_text:
+            page.wait_for_timeout(5000)  # results may still be rendering
+            body_text = page.locator("body").inner_text()
+            if heading_fragment not in body_text:
+                raise NoSheetForToday(
+                    f"no sign-up sheet found for {heading_fragment} in the search results")
         view_players_link = page.locator(
             f"xpath=(//*[contains(normalize-space(text()), '{heading_fragment}')])[1]"
             f"/following::*[contains(normalize-space(text()), 'View Players')][1]"
@@ -466,6 +478,8 @@ def automate_signup_search_today(page):
         view_players_link.click(timeout=10000)
         page.wait_for_timeout(1200)
 
+    except NoSheetForToday:
+        raise
     except Exception as e:
         raise RuntimeError(f"Could not automatically open View Players: {e}")
 
@@ -503,6 +517,7 @@ def _write_auto_removal_marker(play_date_file, names_removed):
 # deliberate skip (retry on its next 5-minute pass), not a failure.
 MIN_PLAYERS_TO_LAUNCH = 8
 SKIP_EXIT_CODE = 3
+NO_SHEET_EXIT_CODE = 4  # no sign-up sheet exists for today (intentional, e.g. a holiday)
 
 
 def _already_logged_skip_today():
@@ -1165,7 +1180,19 @@ def main():
             print("Opening signup sheet...")
             page.goto(SIGNUP_URL, wait_until="domcontentloaded")
             ensure_den_login(page, context, browser)
-            automate_signup_search_today(page)
+            try:
+                automate_signup_search_today(page)
+            except NoSheetForToday as e:
+                # No sheet for today (e.g. a holiday): not an error. Exit with
+                # NO_SHEET_EXIT_CODE; the poller then runs check_no_shootout.py
+                # --no-sheet-now to record an auto no-shootout day right away.
+                msg = (f"No signup sheet posted for today ({e}) -- treated as an intentional "
+                       f"no-shootout day; the poller records it as an auto no-shootout date "
+                       f"(no re-checking).")
+                print(f"\n  ⏭ {msg}")
+                if not _already_logged_skip_today():
+                    log_launch_result("skipped", [], message=msg)
+                sys.exit(NO_SHEET_EXIT_CODE)
 
             signup_text = save_page_text(page, "signup_page_create.txt")
             play_date_display, play_date_file = extract_play_date(signup_text)

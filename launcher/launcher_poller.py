@@ -156,6 +156,7 @@ def _trim_old_entries():
 
 
 SKIP_EXIT_CODE = 3  # must match create_shootout_rating_seeded.py
+NO_SHEET_EXIT_CODE = 4  # launcher found no sign-up sheet for today (intentional, e.g. a holiday)
 
 # When a launch is skipped for fewer than 8 signups, re-check the sheet every
 # SKIP_RECHECK_SECONDS and launch as soon as the 8th signup appears. Stop at
@@ -205,6 +206,9 @@ def run_launch(mode):
         # mode, same as before.
         already_self_logs = (mode == "elo_autolaunch")
 
+        if result.returncode == NO_SHEET_EXIT_CODE:
+            return "no_sheet"
+
         if result.returncode == SKIP_EXIT_CODE:
             # Deliberate skip (fewer than 8 signups): the script already
             # logged it (once per day). Not a failure, not a launch --
@@ -229,7 +233,7 @@ def run_launch(mode):
         return False
 
 
-def write_launch_status(today_str):
+def write_launch_status(today_str, status="launched"):
     """Publish docs/launch_status.json = {"date": today} once today's launch is done (added
     2026-12-10). A scheduled cloud check reads it from the public site at 3:37 AM MST and sends a
     push notification if today's date is missing. run_all.sh's `git add docs/` publishes it."""
@@ -242,14 +246,14 @@ def write_launch_status(today_str):
             except Exception:
                 pass
         tmp = path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps({"date": today_str, "status": "launched",
+        tmp.write_text(json.dumps({"date": today_str, "status": status,
                                    "recorded_at": datetime.now(MST).isoformat()}))
         tmp.replace(path)
     except Exception:
         pass
 
 
-def record_auto_no_shootout():
+def record_auto_no_shootout(no_sheet_now=False):
     """The 7:10 AM MST cutoff passed with fewer than 8 signups: run
     check_no_shootout.py right now (instead of waiting for the next 15-minute
     pass) so today is recorded in data/no_shootout_dates.csv with source
@@ -258,7 +262,8 @@ def record_auto_no_shootout():
     and never overwrites a manual entry."""
     try:
         script = Path(SCRIPT_PATHS["elo_autolaunch"]).parent / "check_no_shootout.py"
-        subprocess.run(["python3", str(script)], capture_output=True, text=True,
+        cmd = ["python3", str(script)] + (["--no-sheet-now"] if no_sheet_now else [])
+        subprocess.run(cmd, capture_output=True, text=True,
                        timeout=120, cwd=str(script.parent))
     except Exception:
         pass  # run_all.sh's own step 0 will record it on its next pass
@@ -291,6 +296,9 @@ def recheck_until_launch(mode, today_str):
         if not is_eligible_play_date(now.date()):
             return None
         result = run_launch(mode)
+        if result == "no_sheet":
+            record_auto_no_shootout(no_sheet_now=True)
+            return None  # recorded (or declined); main re-evaluates on the next pass
         if result is None:
             continue
         return result
@@ -306,6 +314,11 @@ def main():
     today_str = now.date().isoformat()
 
     if not is_eligible_play_date(now.date()):
+        if now.weekday() < 5:
+            # A weekday on the recorded no-shootout list: publish that, so the
+            # 3:37 AM MST cloud check reports "no shootout today" instead of a
+            # false "launch not recorded" warning.
+            write_launch_status(today_str, "no_shootout")
         return  # weekend or a logged no-shootout date -- nothing to do today
 
     if cfg.get("last_autolaunch_date") == today_str:
@@ -335,6 +348,17 @@ def main():
     if now >= target_dt:
         size_before = LOG_PATH.stat().st_size if LOG_PATH.exists() else 0
         succeeded = run_launch(mode)
+        if succeeded == "no_sheet":
+            # The launcher found no sign-up sheet for today. On a weekday that is
+            # intentional (e.g. a holiday), so record an auto no-shootout date now
+            # rather than re-checking from 3:00 to 7:10 AM MST. check_no_shootout.py
+            # corroborates (signup monitor alive, no snapshot for today, nothing
+            # launched yet); if it declines, fall back to the normal 3-minute re-check.
+            record_auto_no_shootout(no_sheet_now=True)
+            if not is_eligible_play_date(now.date()):
+                write_launch_status(today_str, "no_shootout")
+                return
+            succeeded = None
         if succeeded is None:
             # Fewer than 8 signups -- skipped on purpose. Keep re-checking every
             # 3 minutes (until 7:10 AM MST) and launch once 8 have signed up.

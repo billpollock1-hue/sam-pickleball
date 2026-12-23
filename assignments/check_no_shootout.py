@@ -43,6 +43,7 @@ data/no_shootout_dates.csv so that:
 """
 
 import json
+import sys
 from pathlib import Path
 from datetime import datetime, time
 from zoneinfo import ZoneInfo
@@ -82,6 +83,33 @@ def todays_date():
     return now_mt().date()
 
 
+class NoSnapshotForToday(RuntimeError):
+    """The signup monitor's state has no snapshot for today's date."""
+
+
+LAUNCHER_CONFIG = Path(__file__).resolve().parent.parent / "launcher" / "launcher_config.json"
+MONITOR_FRESH_SECONDS = 30 * 60
+
+
+def monitor_state_is_fresh():
+    """True if the signup monitor saved its state within the last 30 minutes,
+    i.e. it is running and simply found no sheet for today (not a dead monitor)."""
+    try:
+        age = datetime.now().timestamp() - MONITOR_STATE_FILE.stat().st_mtime
+        return age <= MONITOR_FRESH_SECONDS
+    except Exception:
+        return False
+
+
+def launched_today(today_str):
+    """True if the launcher already recorded a successful launch today."""
+    try:
+        cfg = json.loads(LAUNCHER_CONFIG.read_text())
+        return cfg.get("last_autolaunch_date") == today_str
+    except Exception:
+        return False
+
+
 def get_todays_signup_count(today_str):
     if not MONITOR_STATE_FILE.exists():
         raise RuntimeError(f"Signup monitor state file not found: {MONITOR_STATE_FILE}")
@@ -90,7 +118,7 @@ def get_todays_signup_count(today_str):
     snapshots = state.get("snapshots", {})
 
     if today_str not in snapshots:
-        raise RuntimeError(
+        raise NoSnapshotForToday(
             f"No snapshot for {today_str} in signup monitor state yet -- "
             f"the monitor may not have polled today's sheet."
         )
@@ -106,7 +134,7 @@ def get_todays_signup_count(today_str):
     return len(players), snap.get("last_checked")
 
 
-def record_no_shootout(date_obj):
+def record_no_shootout(date_obj, reason=None):
     NO_SHOOTOUT_LOG.parent.mkdir(parents=True, exist_ok=True)
 
     if NO_SHOOTOUT_LOG.exists():
@@ -128,8 +156,8 @@ def record_no_shootout(date_obj):
         [existing, pd.DataFrame([{"date": date_str, "source": "auto"}])], ignore_index=True
     )
     existing.to_csv(NO_SHOOTOUT_LOG, index=False)
-    print(f"✓ Recorded {date_str} in {NO_SHOOTOUT_LOG} (fewer than "
-          f"{MIN_PLAYERS_FOR_SHOOTOUT} players signed up, past cutoff).")
+    print(f"✓ Recorded {date_str} in {NO_SHOOTOUT_LOG} ("
+          f"{reason or f'fewer than {MIN_PLAYERS_FOR_SHOOTOUT} players signed up, past cutoff'}).")
 
 
 def remove_stale_no_shootout_entry(date_obj):
@@ -166,7 +194,28 @@ def main():
     print(f"\n=== No-Shootout Check: {today.strftime('%A, %B %d, %Y')} MST ===\n")
 
     try:
-        count, last_checked = get_todays_signup_count(today_str)
+        try:
+            count, last_checked = get_todays_signup_count(today_str)
+        except NoSnapshotForToday as e:
+            # No sheet for today in the monitor's state. Before the cutoff, or if
+            # the monitor looks dead/stale, or a launch already succeeded, record
+            # nothing. Otherwise (monitor is alive, past 7:10 AM MST, no launch) the
+            # sheet genuinely doesn't exist -- e.g. a holiday -- so record it.
+            # --no-sheet-now (passed by the launcher poller after the launcher itself
+            # found no sheet on Den): skip the 7:10 AM wait, since a weekday with no
+            # sheet is intentional. The monitor-alive and not-launched checks below
+            # still apply as corroboration.
+            if now.time() < CUTOFF and "--no-sheet-now" not in sys.argv:
+                print(f"No sheet snapshot yet for {today_str}, before the cutoff -- not recording anything yet.")
+            elif launched_today(today_str):
+                print(f"No snapshot for {today_str}, but a launch already succeeded today -- nothing to record.")
+            elif not monitor_state_is_fresh():
+                print(f"No snapshot for {today_str}, but the signup monitor's state is stale -- "
+                      f"can't tell whether the sheet is missing; not recording anything.")
+            else:
+                record_no_shootout(today, reason="no signup sheet exists for today")
+                print(f"\nResult: NO SHOOTOUT (no signup sheet for {today_str}; monitor is running).")
+            return
         checked_note = f" (as of monitor's last check: {last_checked})" if last_checked else ""
         print(f"Current signup count for {today_str}: {count}{checked_note}")
 

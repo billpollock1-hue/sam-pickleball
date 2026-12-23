@@ -61,6 +61,12 @@
   }
   a.card p { font-size: 13.5px; color: #555; line-height: 1.4; }
 
+  .badge-new {
+    display: inline-block; font-size: 10.5px; font-weight: 700; letter-spacing: 0.6px;
+    color: #fff; background: var(--rust); border-radius: 4px; padding: 2px 6px;
+    margin-left: 8px; vertical-align: middle;
+  }
+
   .back-link { text-align: center; margin-top: 8px; }
   .back-link a { font-size: 13.5px; color: var(--blue-mid); text-decoration: none; }
   .back-link a:hover { text-decoration: underline; }
@@ -91,6 +97,11 @@
     <p>How much does the final score matter? Worked examples showing exactly how margin and surprise combine to move your number.</p>
   </a>
 
+  <a class="card" href="older_games_weight.html">
+    <h2>Should Older Games Count for Less?<span class="badge-new" data-badge-key="older_games_weight" style="display:none">NEW</span></h2>
+    <p>Would an &ldquo;aging factor&rdquo; make ratings more accurate? We tested three versions against real results.</p>
+  </a>
+
   <div class="back-link"><a href="index.html">&larr; Back to SAM Pickleball</a></div>
 </main>
 
@@ -98,5 +109,19 @@
   SAM Pickleball &middot; research pages are dated snapshots and update only when refreshed
 </footer>
 
+<script>
+// Same rule as index.html: NEW shows for 21 days from the date in data_status.json.
+fetch('data_status.json?_cb=' + Date.now())
+  .then(r => r.json())
+  .then(d => {
+    document.querySelectorAll('[data-badge-key]').forEach(el => {
+      const iso = ((d && d.badges) || {})[el.getAttribute('data-badge-key')];
+      if (!iso) return;
+      const age = (Date.now() - new Date(iso + 'T00:00:00').getTime()) / 86400000;
+      if (age >= 0 && age <= 21) el.style.display = '';
+    });
+  })
+  .catch(() => {});
+</script>
 </body>
 </html>

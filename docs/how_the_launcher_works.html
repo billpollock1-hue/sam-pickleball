@@ -63,7 +63,7 @@
       <li>Seed the courts by <b>Modified Elo rating</b>, strongest players together on the top court, then down the ladder.</li>
       <li>Check everyone in and start the event.</li>
     </ol>
-    <p>Shootout 2 then re-groups players by the Shootout 1 results using the move rule the organizers have set (for example, two up and two down).</p>
+    <p>Shootout 2 then re-groups players by the Shootout 1 results using the move rule the organizers have set (currently <span id="move-rule-text">one up and one down</span>).</p>
   </section>
 
   <section>
@@ -85,5 +85,16 @@
   <div class="divider"></div>
   <p class="fine">These rules are the ones in effect as of the date above. The minimum of 8 players and the shortfall rules are a current policy and may change; this page is updated when they do.</p>
 </div>
+
+<script>
+fetch('data_status.json?_cb=' + Date.now())
+  .then(r => r.json())
+  .then(d => {
+    if (d && d.move_rule) {
+      document.getElementById('move-rule-text').textContent = d.move_rule;
+    }
+  })
+  .catch(() => {});
+</script>
 </body>
 </html>

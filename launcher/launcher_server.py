@@ -355,9 +355,11 @@ def get_recorded_dates():
             continue
         lines = csv_path.read_text().splitlines()[1:]  # skip header
         for line in lines:
-            date_str = line.split(",")[0].strip()  # tolerant of an optional source column
+            fields = [f.strip() for f in line.split(",")]  # tolerant of an optional source column
+            date_str = fields[0]
+            source = fields[1] if len(fields) > 1 else ""
             if date_str:
-                entries.append({"date": date_str, "type": date_type})
+                entries.append({"date": date_str, "type": date_type, "source": source})
     entries.sort(key=lambda e: e["date"], reverse=True)
     return entries
 

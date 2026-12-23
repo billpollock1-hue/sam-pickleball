@@ -557,6 +557,19 @@ try:
 except (json.JSONDecodeError, OSError):
     status = {}
 status["ratings_through"] = data_through
+
+# Surface the current shuffle/move rule (set via the admin launcher config,
+# the same setting assignments/create_shootout*.py's load_shuffle_mode()
+# applies when launching) so how_the_launcher_works.html can describe the
+# actual rule in effect instead of a hardcoded example.
+MOVE_RULE_LABELS = {"2u2b": "two up and two down", "1u1b2s": "one up and one down"}
+try:
+    launcher_cfg = json.loads((REPO_ROOT / "launcher" / "launcher_config.json").read_text())
+    shuffle_mode = launcher_cfg.get("shuffle_mode", "2u2b")
+except Exception:
+    shuffle_mode = "2u2b"
+status["move_rule"] = MOVE_RULE_LABELS.get(shuffle_mode, MOVE_RULE_LABELS["2u2b"])
+
 STATUS_PATH.write_text(json.dumps(status), encoding="utf-8")
 print(f"Saved: {STATUS_PATH}")
 print(f"Perspective Scale: {len(perspective_buckets)} buckets from {len(favorite)} favorite-side games, {perspective_window_label} (12-month window)")

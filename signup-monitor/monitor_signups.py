@@ -234,6 +234,27 @@ def sync_signup_viewer_to_live_site(timestamp_str):
 
 # ── Page parsing ─────────────────────────────────────────────────────────────
 
+def load_tryout_name_fixes():
+    """
+    date -> real_name, read from the repo's data/tryout_name_fixes.csv.
+    This is the same file the rating engine (pickleball_engine_v2.py) and
+    the admin "Identify Tryout Player" tool use -- reading it here too
+    means a name entered there shows up consistently in the signup log,
+    not just in the court assignments / rating engine output.
+    """
+    path = REPO_ROOT / "data" / "tryout_name_fixes.csv"
+    fixes = {}
+    if not path.exists():
+        return fixes
+    with open(path, newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            date = (row.get("date") or "").strip()
+            real_name = (row.get("real_name") or "").strip()
+            if date and real_name:
+                fixes[date] = real_name
+    return fixes
+
+
 def extract_all_sheets(text):
     """
     Parse body text that may contain multiple expanded signup sheets.
@@ -257,6 +278,7 @@ def extract_all_sheets(text):
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     today = now_mt().date()
     current_year = now_mt().year
+    tryout_name_fixes = load_tryout_name_fixes()
 
     # Matches "Thu, Jun 25, 6:00AM-8:00AM MST" — group 1 = "Thu, Jun 25"
     date_pat = re.compile(r"([A-Z][a-z]{2},\s+[A-Z][a-z]{2}\s+\d{1,2}),\s+6:00AM")
@@ -294,29 +316,39 @@ def extract_all_sheets(text):
                 name = clean_name(section[j + 1])
 
                 if tryout_pat.match(name):
-                    sponsor = None
-                    tryout_name = None
-                    k = j + 2
-                    while k < len(section) and not entry_pat.match(section[k]):
-                        line_k = section[k]
-                        m2 = by_pat.match(line_k)
-                        if m2:
-                            sponsor = clean_name(m2.group(1))
-                        elif line_k.strip() and tryout_name is None:
-                            # Take the FIRST non-"by:" line only -- later lines in
-                            # this gap can be page UI text (e.g. a "Cancel Event"
-                            # button label sitting after the player's actual name
-                            # in the scraped inner_text), which would otherwise
-                            # silently overwrite the real name.
-                            candidate = re.sub(r"[^\w\s.'-]+$", "", line_k).strip()
-                            UI_NOISE = {"cancel event", "remove", "edit", "withdraw"}
-                            if candidate and candidate.lower() not in UI_NOISE:
-                                tryout_name = clean_name(candidate)
-                        k += 1
-                    if tryout_name and sponsor:
-                        name = f"{name} ({tryout_name}, by {sponsor})"
-                    elif tryout_name:
-                        name = f"{name} ({tryout_name})"
+                    known_name = tryout_name_fixes.get(date_str)
+                    if known_name:
+                        # Authoritative: the "Identify Tryout Player" admin tool
+                        # already recorded who this slot belongs to for this date
+                        # (data/tryout_name_fixes.csv) -- the same file the rating
+                        # engine uses. Use it directly rather than depending on
+                        # DEN's own sheet having a "by:"/nickname annotation, so
+                        # the signup log and court assignments card always agree.
+                        name = known_name
+                    else:
+                        sponsor = None
+                        tryout_name = None
+                        k = j + 2
+                        while k < len(section) and not entry_pat.match(section[k]):
+                            line_k = section[k]
+                            m2 = by_pat.match(line_k)
+                            if m2:
+                                sponsor = clean_name(m2.group(1))
+                            elif line_k.strip() and tryout_name is None:
+                                # Take the FIRST non-"by:" line only -- later lines in
+                                # this gap can be page UI text (e.g. a "Cancel Event"
+                                # button label sitting after the player's actual name
+                                # in the scraped inner_text), which would otherwise
+                                # silently overwrite the real name.
+                                candidate = re.sub(r"[^\w\s.'-]+$", "", line_k).strip()
+                                UI_NOISE = {"cancel event", "remove", "edit", "withdraw"}
+                                if candidate and candidate.lower() not in UI_NOISE:
+                                    tryout_name = clean_name(candidate)
+                            k += 1
+                        if tryout_name and sponsor:
+                            name = f"{name} ({tryout_name}, by {sponsor})"
+                        elif tryout_name:
+                            name = f"{name} ({tryout_name})"
 
                 key = name.lower()
                 if name and key not in seen:

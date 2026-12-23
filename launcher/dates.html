@@ -167,7 +167,7 @@ async function loadRecordedDates() {
     tbody.innerHTML = entries.map(e => `
       <tr>
         <td>${formatDateDisplay(e.date)}</td>
-        <td><span class="type-badge ${e.type}">${e.type === 'none' ? 'No shootout' : 'Single shootout'}</span></td>
+        <td><span class="type-badge ${e.type}">${e.type === 'none' ? 'No shootout' : 'Single shootout'}</span>${e.source === 'auto' ? ' <span style="font-size:12px;color:#8a6d1a;">&#9889; Auto-recorded (fewer than 8 signups at the 7:10 AM MST cutoff)</span>' : (e.source === 'manual' ? ' <span style="font-size:12px;color:#777;">Manual</span>' : '')}</td>
         <td><button type="button" onclick="removeDate(this, '${e.date}', '${e.type}')" style="font-size:12px;padding:3px 8px;cursor:pointer;">Remove</button></td>
       </tr>
     `).join('');

@@ -185,7 +185,7 @@ function pageHeader(d, extra, dateStr) {
     // sessions are played" is misleading when there's a real chance no
     // session happens on this date at all.
     h += `<div class="pg-warn">⚠ Only ${d.total_signups} players signed up — below the 8-player minimum for a shootout.</div>`;
-    h += `<div class="pg-link"><a href="low_signup_days.html">If we don't reach 8: see what happens on low-signup days &rarr;</a></div>`;
+    h += `<div class="pg-link"><a href="low_signup_days.html">If we don't reach 8: here's what happens on low-signup days &rarr;</a></div>`;
   } else if (dateStr && isPreliminary(dateStr, d.ratings_through)) {
     h += `<div class="pg-preliminary">📋 PRELIMINARY — Court assignments and ratings will update as more sessions are played before this date.</div>`;
   } else {

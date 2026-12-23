@@ -34,6 +34,7 @@ import csv
 import json
 import re
 import subprocess
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -156,6 +157,13 @@ def _trim_old_entries():
 
 SKIP_EXIT_CODE = 3  # must match create_shootout_rating_seeded.py
 
+# When a launch is skipped for fewer than 8 signups, re-check the sheet every
+# SKIP_RECHECK_SECONDS and launch as soon as the 8th signup appears. Stop at
+# 7:10 AM MST -- the same cutoff check_no_shootout.py uses to record the day
+# as a no-shootout date.
+SKIP_RECHECK_SECONDS = 180
+SKIP_RECHECK_UNTIL = (7, 10)  # (hour, minute) MST
+
 
 def run_launch(mode):
     seeding_basis = SEEDING_LABELS[mode]
@@ -241,6 +249,31 @@ def write_launch_status(today_str):
         pass
 
 
+def recheck_until_launch(mode, today_str):
+    """Called after a skip (fewer than 8 signups). Sleeps, then re-attempts the
+    launch every SKIP_RECHECK_SECONDS. Returns True/False for a real launch
+    result, or None if it gave up (cutoff reached, day changed, mode changed,
+    a launch was recorded elsewhere, or the day became a no-shootout day)."""
+    while True:
+        time.sleep(SKIP_RECHECK_SECONDS)
+        now = datetime.now(MST)
+        if now.date().isoformat() != today_str:
+            return None
+        if (now.hour, now.minute) >= SKIP_RECHECK_UNTIL:
+            return None
+        cfg = load_config()
+        if cfg.get("mode") != mode:
+            return None
+        if cfg.get("last_autolaunch_date") == today_str:
+            return None
+        if not is_eligible_play_date(now.date()):
+            return None
+        result = run_launch(mode)
+        if result is None:
+            continue
+        return result
+
+
 def main():
     cfg = load_config()
     mode = cfg.get("mode")
@@ -281,7 +314,11 @@ def main():
         size_before = LOG_PATH.stat().st_size if LOG_PATH.exists() else 0
         succeeded = run_launch(mode)
         if succeeded is None:
-            return  # fewer than 8 signups -- skipped on purpose; retry next pass
+            # Fewer than 8 signups -- skipped on purpose. Keep re-checking every
+            # 3 minutes (until 7:10 AM MST) and launch once 8 have signed up.
+            succeeded = recheck_until_launch(mode, today_str)
+            if succeeded is None:
+                return
         if not succeeded and mode == "elo_autolaunch":
             size_after = LOG_PATH.stat().st_size if LOG_PATH.exists() else 0
             if size_after == size_before:

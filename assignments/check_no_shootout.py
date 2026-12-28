@@ -134,7 +134,7 @@ def get_todays_signup_count(today_str):
     return len(players), snap.get("last_checked")
 
 
-def record_no_shootout(date_obj, reason=None):
+def record_no_shootout(date_obj, reason=None, source="auto"):
     NO_SHOOTOUT_LOG.parent.mkdir(parents=True, exist_ok=True)
 
     if NO_SHOOTOUT_LOG.exists():
@@ -153,7 +153,7 @@ def record_no_shootout(date_obj, reason=None):
     # so remove_stale_no_shootout_entry() below only ever removes its
     # own kind of entry, never a deliberate manual cancellation.
     existing = pd.concat(
-        [existing, pd.DataFrame([{"date": date_str, "source": "auto"}])], ignore_index=True
+        [existing, pd.DataFrame([{"date": date_str, "source": source}])], ignore_index=True
     )
     existing.to_csv(NO_SHOOTOUT_LOG, index=False)
     print(f"✓ Recorded {date_str} in {NO_SHOOTOUT_LOG} ("
@@ -220,7 +220,7 @@ def main():
                 print(f"No snapshot for {today_str}, but the signup monitor's state is stale -- "
                       f"can't tell whether the sheet is missing; not recording anything.")
             else:
-                record_no_shootout(today, reason="no signup sheet exists for today")
+                record_no_shootout(today, reason="no signup sheet exists for today", source="auto_nosheet")
                 print(f"\nResult: NO SHOOTOUT (no signup sheet for {today_str}; monitor is running).")
             return
         checked_note = f" (as of monitor's last check: {last_checked})" if last_checked else ""

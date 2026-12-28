@@ -193,6 +193,13 @@ def main():
     now = now_mt()
     print(f"\n=== No-Shootout Check: {today.strftime('%A, %B %d, %Y')} MST ===\n")
 
+    if today.weekday() >= 5:
+        # Weekends are never play days (the launcher and the viewer already skip
+        # them), so never record one. Without this guard the "no sheet exists" rule
+        # added 2026-12-23 recorded every Saturday and Sunday as an auto date.
+        print("Weekend -- not a play day; nothing to check or record.")
+        return
+
     try:
         try:
             count, last_checked = get_todays_signup_count(today_str)
